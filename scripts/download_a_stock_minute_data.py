@@ -245,13 +245,37 @@ class BaostockMinuteCrawler:
                 return []
 
             for row in rs.data:
-                code = row[1]  # Baostock格式代码
+                code = row[1]  # Baostock格式代码（如 sh.600000）
                 name = row[2] if len(row) > 2 else ''
-                status = row[5] if len(row) > 5 else '1'
+                type_val = row[3] if len(row) > 3 else '1'  # 证券类型：1=股票, 2=指数
 
-                # 只保留正常上市的股票
-                if index_filter == 'all' and status != '1':
-                    continue
+                # 对于 'all' 模式，过滤掉指数和ETF
+                if index_filter == 'all':
+                    # 只保留类型为股票的（type_val == '1'）
+                    # 同时排除指数代码（通常以特定模式开头）
+                    if type_val != '1':  # 非股票类型
+                        continue
+
+                    # 排除明显的指数代码
+                    # 上证指数通常以 000, 001, 002 开头（sh.000001, sh.000300等）
+                    # 深证指数通常以 399 开头（sz.399001, sz.399006等）
+                    clean_code = code.split('.')[-1]
+
+                    # 排除指数代码段
+                    is_index = False
+                    if clean_code.startswith('399') or clean_code.startswith('880'):
+                        is_index = True
+                    elif clean_code.startswith('000') and len(clean_code) == 6:
+                        # 检查是否为指数代码段（000001-000100通常为指数）
+                        try:
+                            code_num = int(clean_code)
+                            if code_num <= 100:
+                                is_index = True
+                        except ValueError:
+                            pass
+
+                    if is_index:
+                        continue
 
                 # 去除市场前缀，得到标准代码
                 clean_code = code.split('.')[-1]
