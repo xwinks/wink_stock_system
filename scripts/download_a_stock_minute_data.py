@@ -89,92 +89,130 @@ class BaostockMinuteCrawler:
         self,
         symbol: str,
         start_date: str,
-        end_date: str
+        end_date: str,
+        chunk_months: int = 6
     ) -> Optional[pd.DataFrame]:
         """
-        获取分钟数据
+        获取分钟数据（支持分批获取避免API限制）
 
         Args:
             symbol: 股票代码（Baostock格式，如 "sh.600000"）
             start_date: 开始日期 (YYYY-MM-DD)
             end_date: 结束日期 (YYYY-MM-DD)
+            chunk_months: 每批次获取的月数（默认6个月）
 
         Returns:
             pd.DataFrame or None
         """
-        try:
-            rs = bs.query_history_k_data_plus(
-                symbol,
-                "date,time,code,open,high,low,close,volume,amount",
-                start_date=start_date,
-                end_date=end_date,
-                frequency=self.frequency,
-                adjustflag="2"  # 2：前复权
-            )
+        all_data = []
 
-            if rs.error_code != '0':
-                # 如果是未登录错误，尝试重新登录
-                if '用户未登录' in rs.error_msg or 'not login' in rs.error_msg.lower():
-                    logger.warning(f"连接断开，尝试重新登录: {symbol}")
-                    bs.logout(self.lg)
-                    self.lg = bs.login()
-                    if self.lg.error_code == '0':
-                        logger.info("重新登录成功，重试下载")
-                        # 重试一次
-                        rs = bs.query_history_k_data_plus(
-                            symbol,
-                            "date,time,code,open,high,low,close,volume,amount",
-                            start_date=start_date,
-                            end_date=end_date,
-                            frequency=self.frequency,
-                            adjustflag="2"
-                        )
-                        if rs.error_code == '0':
-                            # 继续处理数据
-                            pass
+        # 将日期范围拆分成小段
+        current_start = datetime.strptime(start_date, '%Y-%m-%d')
+        final_end = datetime.strptime(end_date, '%Y-%m-%d')
+
+        while current_start < final_end:
+            # 计算当前批次的结束日期（增加chunk_months个月）
+            current_end = current_start + timedelta(days=chunk_months * 30)
+            if current_end > final_end:
+                current_end = final_end
+
+            try:
+                # 格式化日期
+                start_str = current_start.strftime('%Y-%m-%d')
+                end_str = current_end.strftime('%Y-%m-%d')
+
+                logger.info(f"  获取 {symbol} 数据: {start_str} 到 {end_str}")
+
+                rs = bs.query_history_k_data_plus(
+                    symbol,
+                    "date,time,code,open,high,low,close,volume,amount",
+                    start_date=start_str,
+                    end_date=end_str,
+                    frequency=self.frequency,
+                    adjustflag="2"  # 2：前复权
+                )
+
+                if rs.error_code != '0':
+                    # 如果是未登录错误，尝试重新登录
+                    if '用户未登录' in rs.error_msg or 'not login' in rs.error_msg.lower():
+                        logger.warning(f"连接断开，尝试重新登录: {symbol}")
+                        bs.logout(self.lg)
+                        self.lg = bs.login()
+                        if self.lg.error_code == '0':
+                            logger.info("重新登录成功，重试下载")
+                            # 重试一次
+                            rs = bs.query_history_k_data_plus(
+                                symbol,
+                                "date,time,code,open,high,low,close,volume,amount",
+                                start_date=start_str,
+                                end_date=end_str,
+                                frequency=self.frequency,
+                                adjustflag="2"
+                            )
+                            if rs.error_code != '0':
+                                logger.warning(f"重试后仍然失败: {symbol}, 错误: {rs.error_msg}")
+                                # 跳过这一批次，继续下一个
+                                current_start = current_end + timedelta(days=1)
+                                continue
                         else:
-                            logger.warning(f"重试后仍然失败: {symbol}, 错误: {rs.error_msg}")
+                            logger.error(f"重新登录失败: {self.lg.error_msg}")
                             return None
                     else:
-                        logger.error(f"重新登录失败: {self.lg.error_msg}")
-                        return None
-                else:
-                    logger.warning(f"获取失败: {symbol}, 错误: {rs.error_msg}")
-                    return None
+                        logger.warning(f"获取失败: {symbol}, 错误: {rs.error_msg}")
+                        # 跳过这一批次，继续下一个
+                        current_start = current_end + timedelta(days=1)
+                        continue
 
-            # 转换为DataFrame
-            df = pd.DataFrame(rs.data, columns=rs.fields)
+                # 转换为DataFrame
+                df_chunk = pd.DataFrame(rs.data, columns=rs.fields)
 
-            if df.empty:
-                return None
+                if not df_chunk.empty:
+                    # 数据类型转换
+                    # Baostock时间格式：time='20240102093500000'
+                    # 格式：YYYYMMDDHHMMSSsss，需要拼接为：2024-01-02 09:35:00
+                    df_chunk['time_clean'] = df_chunk['time'].str.slice(8, 10) + ':' + df_chunk['time'].str.slice(10, 12) + ':' + df_chunk['time'].str.slice(12, 14)
+                    df_chunk['datetime'] = pd.to_datetime(df_chunk['date'] + ' ' + df_chunk['time_clean'])
+                    df_chunk.drop(columns=['time_clean'], inplace=True)
+                    df_chunk['open'] = pd.to_numeric(df_chunk['open'], errors='coerce')
+                    df_chunk['high'] = pd.to_numeric(df_chunk['high'], errors='coerce')
+                    df_chunk['low'] = pd.to_numeric(df_chunk['low'], errors='coerce')
+                    df_chunk['close'] = pd.to_numeric(df_chunk['close'], errors='coerce')
+                    df_chunk['volume'] = pd.to_numeric(df_chunk['volume'], errors='coerce')
+                    df_chunk['amount'] = pd.to_numeric(df_chunk['amount'], errors='coerce')
 
-            # 数据类型转换
-            # Baostock时间格式：time='20240102093500000'
-            # 格式：YYYYMMDDHHMMSSsss，需要拼接为：2024-01-02 09:35:00
-            df['time_clean'] = df['time'].str.slice(8, 10) + ':' + df['time'].str.slice(10, 12) + ':' + df['time'].str.slice(12, 14)
-            df['datetime'] = pd.to_datetime(df['date'] + ' ' + df['time_clean'])
-            df.drop(columns=['time_clean'], inplace=True)
-            df['open'] = pd.to_numeric(df['open'], errors='coerce')
-            df['high'] = pd.to_numeric(df['high'], errors='coerce')
-            df['low'] = pd.to_numeric(df['low'], errors='coerce')
-            df['close'] = pd.to_numeric(df['close'], errors='coerce')
-            df['volume'] = pd.to_numeric(df['volume'], errors='coerce')
-            df['amount'] = pd.to_numeric(df['amount'], errors='coerce')
+                    # 删除空值
+                    df_chunk.dropna(subset=['open', 'high', 'low', 'close', 'volume'], inplace=True)
 
-            # 删除空值
-            df.dropna(subset=['open', 'high', 'low', 'close', 'volume'], inplace=True)
+                    # 只保留需要的列
+                    df_chunk = df_chunk[['datetime', 'open', 'high', 'low', 'close', 'volume', 'amount']]
 
-            # 只保留需要的列
-            df = df[['datetime', 'open', 'high', 'low', 'close', 'volume', 'amount']]
+                    # 添加到总数据
+                    all_data.append(df_chunk)
+                    logger.info(f"    获取到 {len(df_chunk)} 条数据")
 
-            # 按时间排序
-            df.sort_values('datetime', inplace=True)
+            except Exception as e:
+                logger.error(f"获取数据异常: {symbol}, 错误: {e}")
+                # 跳过这一批次，继续下一个
+                current_start = current_end + timedelta(days=1)
+                continue
 
-            return df
+            # 移动到下一个时间段
+            current_start = current_end + timedelta(days=1)
 
-        except Exception as e:
-            logger.error(f"获取数据异常: {symbol}, 错误: {e}")
+        # 合并所有数据
+        if not all_data:
+            logger.warning(f"未获取到任何数据: {symbol}")
             return None
+
+        df = pd.concat(all_data, ignore_index=True)
+
+        # 按时间排序并去重
+        df.sort_values('datetime', inplace=True)
+        df.drop_duplicates(subset=['datetime'], inplace=True)
+
+        logger.info(f"总计获取 {len(df)} 条数据 ({df['datetime'].min()} 到 {df['datetime'].max()})")
+
+        return df
 
     def get_stock_list(self, index_filter: str = 'hs300') -> List[dict]:
         """
@@ -237,7 +275,8 @@ class BaostockMinuteCrawler:
         start_date: str,
         end_date: str,
         output_dir: Path,
-        delay: float = 0.3
+        delay: float = 0.3,
+        force: bool = False
     ):
         """
         批量下载分钟数据
@@ -248,6 +287,7 @@ class BaostockMinuteCrawler:
             end_date: 结束日期
             output_dir: 输出目录
             delay: 请求延迟（秒）
+            force: 是否强制覆盖已存在的文件
         """
         output_dir = Path(output_dir) / self.frequency_name
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -276,7 +316,7 @@ class BaostockMinuteCrawler:
 
             # 检查文件是否已存在
             output_file = output_dir / f"{symbol}.parquet"
-            if output_file.exists():
+            if output_file.exists() and not force:
                 skip_count += 1
                 continue
 
@@ -412,6 +452,12 @@ def main():
         help='请求延迟（秒） (默认: 0.3)'
     )
 
+    parser.add_argument(
+        '--force',
+        action='store_true',
+        help='强制覆盖已存在的文件'
+    )
+
     args = parser.parse_args()
 
     # 设置结束日期
@@ -448,8 +494,12 @@ def main():
                 output_dir.mkdir(parents=True, exist_ok=True)
                 output_file = output_dir / f"{args.symbol}.parquet"
 
-                df.to_parquet(output_file)
-                logger.info(f"成功保存: {output_file} ({len(df)} 条)")
+                # 检查文件是否已存在
+                if output_file.exists() and not args.force:
+                    logger.info(f"文件已存在，使用 --force 强制覆盖: {output_file}")
+                else:
+                    df.to_parquet(output_file)
+                    logger.info(f"成功保存: {output_file} ({len(df)} 条)")
             else:
                 logger.error("下载失败或无数据")
 
@@ -468,7 +518,8 @@ def main():
                 start_date=args.start_date,
                 end_date=end_date,
                 output_dir=Path(args.output_dir),
-                delay=args.delay
+                delay=args.delay,
+                force=args.force
             )
 
     except KeyboardInterrupt:
