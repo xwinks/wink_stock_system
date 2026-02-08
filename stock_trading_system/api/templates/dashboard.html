@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stock Trading System Dashboard</title>
+
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.0/dist/cdn.min.js"></script>
+
+    <!-- TradingView Lightweight Charts - Fixed version -->
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    <div x-data="dashboard()" x-init="init()">
+        <!-- Header -->
+        <header class="header">
+            <div class="container">
+                <div class="flex items-center justify-between">
+                    <h1>Stock Trading System</h1>
+                    <nav class="flex items-center gap-4">
+                        <a href="/dashboard" class="text-blue-400 hover:text-blue-300 transition">首页</a>
+                        <a href="/stock-viewer" class="text-blue-400 hover:text-blue-300 transition">股价查看</a>
+                        <a href="/backtest" class="text-blue-400 hover:text-blue-300 transition">策略回测</a>
+                        <div class="status-indicator" :class="{ 'online': isOnline, 'offline': !isOnline }">
+                            <span x-text="isOnline ? 'Connected' : 'Disconnected'"></span>
+                        </div>
+                    </nav>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main">
+            <div class="container">
+                <!-- Controls -->
+                <section class="controls">
+                    <div class="control-group">
+                        <label>Market:</label>
+                        <select x-model="selectedMarket" @change="onMarketChange()">
+                            <option value="a_stock">A-Stock (A股)</option>
+                            <option value="hk_stock">HK-Stock (港股)</option>
+                            <option value="us_stock">US-Stock (美股)</option>
+                        </select>
+                    </div>
+
+                    <div class="control-group">
+                        <label>Symbol:</label>
+                        <input
+                            type="text"
+                            x-model="symbolInput"
+                            placeholder="e.g., 000001, 00700, AAPL"
+                            @keyup.enter="searchSymbol()"
+                        >
+                        <button @click="searchSymbol()" :disabled="loading">
+                            <span x-show="!loading">Search</span>
+                            <span x-show="loading">Loading...</span>
+                        </button>
+                    </div>
+
+                    <div class="control-group">
+                        <label>Date Range:</label>
+                        <input type="date" x-model="startDate">
+                        <span>to</span>
+                        <input type="date" x-model="endDate">
+                    </div>
+                </section>
+
+                <!-- Stock List -->
+                <section class="stock-list" x-show="stockList.length > 0">
+                    <h3>Stock List</h3>
+                    <div class="stock-grid">
+                        <template x-for="stock in stockList.slice(0, 20)" :key="stock.symbol">
+                            <div class="stock-item" @click="selectStock(stock.symbol)" :class="{ 'selected': selectedSymbol === stock.symbol }">
+                                <div class="stock-symbol" x-text="stock.symbol"></div>
+                                <div class="stock-name" x-text="stock.name"></div>
+                            </div>
+                        </template>
+                    </div>
+                </section>
+
+                <!-- Error Message -->
+                <div class="error-message" x-show="errorMessage" x-text="errorMessage"></div>
+
+                <!-- Chart Section -->
+                <section class="chart-section" x-show="chartData.length > 0">
+                    <div class="chart-header">
+                        <h2 x-text="'Chart: ' + selectedSymbol"></h2>
+                        <div class="chart-controls">
+                            <button @click="toggleChartType()" x-text="chartType === 'candlestick' ? 'Candlestick' : 'Line'"></button>
+                        </div>
+                    </div>
+                    <div id="chart-container" class="chart-container"></div>
+                </section>
+
+                <!-- Stats Section -->
+                <section class="stats-section" x-show="stats !== null">
+                    <h3>Statistics</h3>
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <label>Open:</label>
+                            <span x-text="formatPrice(stats.open)"></span>
+                        </div>
+                        <div class="stat-item">
+                            <label>High:</label>
+                            <span x-text="formatPrice(stats.high)"></span>
+                        </div>
+                        <div class="stat-item">
+                            <label>Low:</label>
+                            <span x-text="formatPrice(stats.low)"></span>
+                        </div>
+                        <div class="stat-item">
+                            <label>Close:</label>
+                            <span x-text="formatPrice(stats.close)"></span>
+                        </div>
+                        <div class="stat-item">
+                            <label>Volume:</label>
+                            <span x-text="formatVolume(stats.volume)"></span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <div class="container">
+                <p>&copy; 2024 Stock Trading System. Powered by FastAPI, Alpine.js & TradingView Charts</p>
+            </div>
+        </footer>
+    </div>
+
+    <!-- App Script -->
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

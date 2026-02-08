@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>笔记管理 - Stock Trading System</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Marked.js for Markdown rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/marked@11.0.0/marked.min.js"></script>
+
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.0/dist/cdn.min.js"></script>
+
+    <link rel="stylesheet" href="/static/css/notes_manager.css">
+</head>
+<body>
+    <div x-data="notesManager()" x-init="init()" x-cloak class="notes-manager">
+        <!-- Header -->
+        <header class="header">
+            <div class="container">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h1 class="title">📝 笔记管理</h1>
+                        <p class="subtitle">管理全局笔记和股票分析笔记</p>
+                        <p x-show="selectedSymbol" class="text-sm text-gray-400 mt-1">
+                            当前股票: <span x-text="selectedSymbol" class="text-blue-400 font-medium"></span>
+                        </p>
+                    </div>
+                    <div class="flex gap-3">
+                        <a x-show="selectedSymbol"
+                           :href="`/stock-viewer?symbol=${selectedSymbol}&market=${selectedMarket}`"
+                           class="btn-back">
+                            返回股票查看器
+                        </a>
+                        <a href="/dashboard" class="btn-back">返回主页</a>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main">
+            <div class="container">
+                <!-- Two Column Layout -->
+                <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                    <!-- Left Column: Global Notes (40%) -->
+                    <div class="lg:col-span-2">
+                        <div class="panel">
+                            <div class="panel-header">
+                                <h2 class="panel-title">📋 全局笔记</h2>
+                                <button @click="showCreateGlobalNote()" class="btn-create">
+                                    + 新建笔记
+                                </button>
+                            </div>
+
+                            <!-- Create/Edit Global Note Form -->
+                            <div x-show="globalNoteForm.show" class="note-form">
+                                <h3 class="form-title" x-text="globalNoteForm.isEditing ? '编辑全局笔记' : '新建全局笔记'"></h3>
+                                <div class="form-group">
+                                    <label class="form-label">标题</label>
+                                    <input type="text" x-model="globalNoteForm.title" placeholder="输入笔记标题" class="form-input">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">日期</label>
+                                    <input type="date" x-model="globalNoteForm.date" class="form-input">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">标签</label>
+                                    <input type="text" x-model="globalNoteForm.tagsInput" placeholder="用逗号分隔，如：策略,分析" class="form-input">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">内容</label>
+                                    <div class="editor-tabs">
+                                        <button @click="globalNoteForm.editMode = true" :class="{ 'active': globalNoteForm.editMode }" class="tab-btn">编辑</button>
+                                        <button @click="globalNoteForm.editMode = false" :class="{ 'active': !globalNoteForm.editMode }" class="tab-btn">预览</button>
+                                    </div>
+                                    <div x-show="globalNoteForm.editMode">
+                                        <textarea x-model="globalNoteForm.content" placeholder="使用Markdown格式编写笔记内容..." class="form-textarea"></textarea>
+                                    </div>
+                                    <div x-show="!globalNoteForm.editMode" class="markdown-preview" x-html="renderMarkdown(globalNoteForm.content)"></div>
+                                </div>
+                                <div class="form-actions">
+                                    <button @click="globalNoteForm.isEditing ? updateGlobalNote() : createGlobalNote()" class="btn-primary">
+                                        <span x-text="globalNoteForm.isEditing ? '更新笔记' : '保存笔记'"></span>
+                                    </button>
+                                    <button @click="cancelGlobalNote()" class="btn-secondary">取消</button>
+                                </div>
+                            </div>
+
+                            <!-- Global Notes List -->
+                            <div x-show="!globalNoteForm.show" class="notes-list">
+                                <template x-for="note in globalNotes" :key="note.id">
+                                    <div class="note-card">
+                                        <!-- Note Header -->
+                                        <div class="note-header" @click="toggleExpand(note)">
+                                            <div class="flex-1">
+                                                <div class="note-title-row">
+                                                    <span class="note-title" x-text="note.title || '无标题'"></span>
+                                                    <span class="note-date" x-text="note.date"></span>
+                                                </div>
+                                                <div class="note-preview" x-show="!note.expanded" x-text="getPreview(note.content)"></div>
+                                            </div>
+                                            <span class="expand-icon" x-text="note.expanded ? '▼' : '▶'"></span>
+                                        </div>
+
+                                        <!-- Tags -->
+                                        <div class="note-tags" x-show="note.tags && note.tags.length > 0">
+                                            <template x-for="tag in note.tags" :key="tag">
+                                                <span class="tag" x-text="tag" :style="getTagStyle(tag)"></span>
+                                            </template>
+                                        </div>
+
+                                        <!-- Expanded Content -->
+                                        <div x-show="note.expanded" class="note-content">
+                                            <div class="markdown-content" x-html="renderMarkdown(note.content)"></div>
+                                            <div class="note-actions">
+                                                <button @click="editGlobalNote(note)" class="btn-edit">编辑</button>
+                                                <button @click="confirmDeleteGlobalNote(note)" class="btn-delete">删除</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+
+                                <!-- Empty State -->
+                                <div x-show="globalNotes.length === 0" class="empty-state">
+                                    <p>暂无全局笔记</p>
+                                    <p class="empty-hint">点击"新建笔记"添加第一条笔记</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right Column: Stock Notes (60%) -->
+                    <div class="lg:col-span-3">
+                        <div class="panel">
+                            <div class="panel-header">
+                                <h2 class="panel-title">📈 股票笔记</h2>
+                            </div>
+
+                            <!-- Stock Selector -->
+                            <div class="stock-selector">
+                                <label class="form-label">选择股票</label>
+                                <div class="flex gap-2">
+                                    <select x-model="selectedMarket" @change="loadStockList()" class="form-select">
+                                        <option value="a_stock">A股</option>
+                                        <option value="hk_stock">港股</option>
+                                        <option value="us_stock">美股</option>
+                                    </select>
+                                    <select x-model="selectedSymbol" @change="loadStockNotes()" class="form-select flex-1">
+                                        <option value="">-- 选择股票 --</option>
+                                        <template x-for="stock in stockList" :key="stock.symbol">
+                                            <option :value="stock.symbol" x-text="stock.name ? `${stock.name} (${stock.symbol})` : stock.symbol"></option>
+                                        </template>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Stock Notes Content -->
+                            <div x-show="selectedSymbol" class="stock-notes-content">
+                                <div class="stock-info">
+                                    <h3 class="stock-title" x-text="selectedSymbol"></h3>
+                                    <p class="stock-subtitle">的分析笔记</p>
+                                </div>
+
+                                <!-- Create/Edit Stock Note Form -->
+                                <div x-show="stockNoteForm.show" class="note-form">
+                                    <h3 class="form-title" x-text="stockNoteForm.isEditing ? '编辑股票笔记' : '新建股票笔记'"></h3>
+                                    <div class="form-group">
+                                        <label class="form-label">标题</label>
+                                        <input type="text" x-model="stockNoteForm.title" placeholder="输入笔记标题" class="form-input">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">日期</label>
+                                        <input type="date" x-model="stockNoteForm.date" class="form-input">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">标签</label>
+                                        <input type="text" x-model="stockNoteForm.tagsInput" placeholder="用逗号分隔，如：技术分析,策略" class="form-input">
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label">内容</label>
+                                        <div class="editor-tabs">
+                                            <button @click="stockNoteForm.editMode = true" :class="{ 'active': stockNoteForm.editMode }" class="tab-btn">编辑</button>
+                                            <button @click="stockNoteForm.editMode = false" :class="{ 'active': !stockNoteForm.editMode }" class="tab-btn">预览</button>
+                                        </div>
+                                        <div x-show="stockNoteForm.editMode">
+                                            <textarea x-model="stockNoteForm.content" placeholder="使用Markdown格式编写笔记内容..." class="form-textarea"></textarea>
+                                        </div>
+                                        <div x-show="!stockNoteForm.editMode" class="markdown-preview" x-html="renderMarkdown(stockNoteForm.content)"></div>
+                                    </div>
+                                    <div class="form-actions">
+                                        <button @click="stockNoteForm.isEditing ? updateStockNote() : createStockNote()" class="btn-primary">
+                                            <span x-text="stockNoteForm.isEditing ? '更新笔记' : '保存笔记'"></span>
+                                        </button>
+                                        <button @click="cancelStockNote()" class="btn-secondary">取消</button>
+                                    </div>
+                                </div>
+
+                                <!-- Stock Notes List -->
+                                <div x-show="!stockNoteForm.show">
+                                    <div class="notes-header">
+                                        <span x-text="stockNotes.length + ' 条笔记'"></span>
+                                        <button @click="showCreateStockNote()" class="btn-create">+ 新建笔记</button>
+                                    </div>
+
+                                    <div class="notes-list">
+                                        <template x-for="note in stockNotes" :key="note.id">
+                                            <div class="note-card">
+                                                <!-- Note Header -->
+                                                <div class="note-header" @click="toggleExpand(note)">
+                                                    <div class="flex-1">
+                                                        <div class="note-title-row">
+                                                            <span class="note-title" x-text="note.title || '无标题'"></span>
+                                                            <span class="note-date" x-text="note.date"></span>
+                                                        </div>
+                                                        <div class="note-preview" x-show="!note.expanded" x-text="getPreview(note.content)"></div>
+                                                    </div>
+                                                    <span class="expand-icon" x-text="note.expanded ? '▼' : '▶'"></span>
+                                                </div>
+
+                                                <!-- Tags -->
+                                                <div class="note-tags" x-show="note.tags && note.tags.length > 0">
+                                                    <template x-for="tag in note.tags" :key="tag">
+                                                        <span class="tag" x-text="tag" :style="getTagStyle(tag)"></span>
+                                                    </template>
+                                                </div>
+
+                                                <!-- Expanded Content -->
+                                                <div x-show="note.expanded" class="note-content">
+                                                    <div class="markdown-content" x-html="renderMarkdown(note.content)"></div>
+                                                    <div class="note-actions">
+                                                        <button @click="editStockNote(note)" class="btn-edit">编辑</button>
+                                                        <button @click="confirmDeleteStockNote(note)" class="btn-delete">删除</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </template>
+
+                                        <!-- Empty State -->
+                                        <div x-show="stockNotes.length === 0" class="empty-state">
+                                            <p>暂无笔记</p>
+                                            <p class="empty-hint">点击"新建笔记"添加第一条笔记</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- No Stock Selected -->
+                            <div x-show="!selectedSymbol" class="empty-state">
+                                <p>请选择一只股票查看笔记</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Delete Confirmation Modal -->
+        <div x-show="deleteModal.show" class="modal-overlay" @click.self="cancelDelete()">
+            <div class="modal">
+                <h3 class="modal-title">确认删除</h3>
+                <p class="modal-message">确定要删除这条笔记吗？此操作无法撤销。</p>
+                <div class="modal-actions">
+                    <button @click="confirmDelete()" class="btn-danger">确认删除</button>
+                    <button @click="cancelDelete()" class="btn-secondary">取消</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Toast Notification -->
+        <div x-show="toast.show" x-cloak :class="'toast toast-' + toast.type" x-text="toast.message"></div>
+    </div>
+
+    <script src="/static/js/notes_manager.js"></script>
+</body>
+</html>

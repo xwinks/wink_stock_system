@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>策略回测 - Stock Trading System</title>
+
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.0/dist/cdn.min.js"></script>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        [x-cloak] { display: none !important; }
+
+        body {
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+        }
+
+        .chart-container {
+            width: 100%;
+            min-width: 300px;
+            height: 400px;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .stat-card {
+            transition: all 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .positive { color: #22c55e; }
+        .negative { color: #ef4444; }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .loading-spinner {
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .progress-bar {
+            transition: width 0.3s ease;
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        .table-row:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+    </style>
+</head>
+<body>
+    <div x-data="backtestViewer()" x-init="init()" x-cloak class="p-6">
+        <!-- Header -->
+        <header class="mb-8">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-4xl font-bold text-white mb-2">📊 策略回测</h1>
+                    <p class="text-gray-400">运行策略回测，分析交易表现</p>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-2 text-sm">
+                        <div class="pulse-dot" :class="isOnline ? 'bg-green-500' : 'bg-red-500'"></div>
+                        <span class="text-gray-300" x-text="isOnline ? '已连接' : '未连接'"></span>
+                    </div>
+                    <a href="/dashboard" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition">
+                        返回主页
+                    </a>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Left Panel: Settings (1/3 width) -->
+            <div class="space-y-6">
+                <!-- Backtest Settings -->
+                <div class="glass-card p-6">
+                    <h2 class="text-xl font-bold text-white mb-4">回测设置</h2>
+
+                    <div class="space-y-4">
+                        <!-- Market -->
+                        <div>
+                            <label class="block text-gray-300 text-sm mb-2">市场</label>
+                            <select x-model="settings.market"
+                                    class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+                                <option value="a_stock">A股 (A-Share)</option>
+                                <option value="hk_stock">港股 (HK-Stock)</option>
+                                <option value="us_stock">美股 (US-Stock)</option>
+                            </select>
+                        </div>
+
+                        <!-- Symbol -->
+                        <div>
+                            <label class="block text-gray-300 text-sm mb-2">股票代码</label>
+                            <input type="text" x-model="settings.symbol" placeholder="e.g., 000001, 00700, AAPL"
+                                   class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:ring-2 focus:ring-blue-500">
+                        </div>
+
+                        <!-- Strategy -->
+                        <div>
+                            <label class="block text-gray-300 text-sm mb-2">策略</label>
+                            <select x-model="settings.strategy"
+                                    class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+                                <option value="MovingAverageStrategy">移动平均线策略</option>
+                                <option value="MACDStrategy">MACD 策略</option>
+                                <option value="BollingerBandsStrategy">布林带策略</option>
+                            </select>
+                        </div>
+
+                        <!-- Date Range -->
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-gray-300 text-sm mb-2">开始日期</label>
+                                <input type="date" x-model="settings.startDate"
+                                       class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-gray-300 text-sm mb-2">结束日期</label>
+                                <input type="date" x-model="settings.endDate"
+                                       class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+
+                        <!-- Initial Capital -->
+                        <div>
+                            <label class="block text-gray-300 text-sm mb-2">初始资金</label>
+                            <input type="number" x-model="settings.initialCapital" step="10000" min="10000"
+                                   class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+                        </div>
+
+                        <!-- Commission Rate -->
+                        <div>
+                            <label class="block text-gray-300 text-sm mb-2">手续费率 (%)</label>
+                            <input type="number" x-model="settings.commissionRate" step="0.01" min="0" max="1"
+                                   class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500">
+                        </div>
+
+                        <!-- Run Button -->
+                        <button @click="runBacktest()" :disabled="running"
+                                class="w-full py-4 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:from-gray-600 disabled:to-gray-700 text-white font-semibold rounded-lg transition flex items-center justify-center gap-2">
+                            <template x-if="running">
+                                <div class="loading-spinner"></div>
+                            </template>
+                            <span x-text="running ? '回测运行中...' : '🚀 运行回测'"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Quick Templates -->
+                <div class="glass-card p-6">
+                    <h3 class="text-white font-semibold mb-4">快速模板</h3>
+                    <div class="space-y-2">
+                        <button @click="loadTemplate('ma_crossover')"
+                                class="w-full px-4 py-3 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition text-sm text-left">
+                            <div class="font-semibold">均线交叉</div>
+                            <div class="text-gray-400 text-xs">经典双均线策略</div>
+                        </button>
+                        <button @click="loadTemplate('macd_default')"
+                                class="w-full px-4 py-3 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition text-sm text-left">
+                            <div class="font-semibold">MACD 默认</div>
+                            <div class="text-gray-400 text-xs">标准 MACD 参数</div>
+                        </button>
+                        <button @click="loadTemplate('bollinger_default')"
+                                class="w-full px-4 py-3 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition text-sm text-left">
+                            <div class="font-semibold">布林带</div>
+                            <div class="text-gray-400 text-xs">均值回归策略</div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Results (2/3 width) -->
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Error Message -->
+                <div x-show="errorMessage" class="glass-card p-4 border-red-500 bg-red-900/20">
+                    <p class="text-red-400" x-text="errorMessage"></p>
+                </div>
+
+                <!-- No Results Placeholder -->
+                <div x-show="!results && !running" class="glass-card p-12 text-center">
+                    <div class="text-6xl mb-4">📈</div>
+                    <h3 class="text-xl font-semibold text-white mb-2">运行回测查看结果</h3>
+                    <p class="text-gray-400">在左侧设置参数，点击"运行回测"按钮开始</p>
+                </div>
+
+                <!-- Results Section -->
+                <div x-show="results">
+                    <!-- Summary Cards -->
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6" x-show="results">
+                        <div class="glass-card p-4 stat-card">
+                            <h3 class="text-gray-400 text-sm mb-1">总收益率</h3>
+                            <p class="text-2xl font-bold"
+                               :class="(results?.total_return || 0) >= 0 ? 'positive' : 'negative'"
+                               x-text="formatPercent(results?.total_return)">
+                            </p>
+                        </div>
+                        <div class="glass-card p-4 stat-card">
+                            <h3 class="text-gray-400 text-sm mb-1">夏普比率</h3>
+                            <p class="text-2xl font-bold text-white" x-text="formatNumber(results?.sharpe_ratio, 2)"></p>
+                        </div>
+                        <div class="glass-card p-4 stat-card">
+                            <h3 class="text-gray-400 text-sm mb-1">最大回撤</h3>
+                            <p class="text-2xl font-bold negative" x-text="formatPercent(results?.max_drawdown)"></p>
+                        </div>
+                        <div class="glass-card p-4 stat-card">
+                            <h3 class="text-gray-400 text-sm mb-1">交易次数</h3>
+                            <p class="text-2xl font-bold text-white" x-text="results?.total_trades || 0"></p>
+                        </div>
+                    </div>
+
+                    <!-- Detailed Stats -->
+                    <div class="glass-card p-6 mb-6" x-show="results">
+                        <h3 class="text-white font-semibold mb-4">详细统计</h3>
+                        <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-400 text-sm">初始资金</span>
+                                <span class="text-white font-semibold" x-text="formatCurrency(results?.initial_capital)"></span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-400 text-sm">最终净值</span>
+                                <span class="text-white font-semibold" x-text="formatCurrency(results?.final_capital)"></span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-400 text-sm">盈利因子</span>
+                                <span class="text-white font-semibold" x-text="formatNumber(results?.profit_factor, 2)"></span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-400 text-sm">胜率</span>
+                                <span class="text-white font-semibold" x-text="formatPercent(results?.win_rate)"></span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-400 text-sm">盈利交易</span>
+                                <span class="text-green-400 font-semibold" x-text="results?.profitable_trades || 0"></span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-gray-400 text-sm">亏损交易</span>
+                                <span class="text-red-400 font-semibold" x-text="results?.loss_trades || 0"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Equity Curve Chart -->
+                    <div class="glass-card p-6 mb-6">
+                        <h3 class="text-white font-semibold mb-4">净值曲线</h3>
+                        <div class="chart-container" style="position: relative; height: 400px; width: 100%;">
+                            <canvas id="equity-chart" style="width: 100%; height: 100%;"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Trades Table -->
+                    <div class="glass-card p-6" x-show="trades && trades.length > 0">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="text-white font-semibold">交易记录</h3>
+                            <span class="text-gray-400 text-sm" x-text="`共 ${trades.length} 笔交易`"></span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-gray-700">
+                                        <th class="text-left text-gray-400 py-3 px-4">日期</th>
+                                        <th class="text-left text-gray-400 py-3 px-4">操作</th>
+                                        <th class="text-right text-gray-400 py-3 px-4">价格</th>
+                                        <th class="text-right text-gray-400 py-3 px-4">数量</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="trade in trades.slice(0, 20)" :key="trade.date">
+                                        <tr class="table-row border-b border-gray-800">
+                                            <td class="py-3 px-4 text-white" x-text="formatDate(trade.date)"></td>
+                                            <td class="py-3 px-4">
+                                                <span :class="trade.action === 'BUY' ? 'text-green-400' : 'text-red-400'"
+                                                      x-text="trade.action === 'BUY' ? '买入' : '卖出'">
+                                                </span>
+                                            </td>
+                                            <td class="py-3 px-4 text-right text-white" x-text="formatPrice(trade.price)"></td>
+                                            <td class="py-3 px-4 text-right text-white" x-text="trade.quantity.toLocaleString()"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                            <p x-show="trades.length > 20" class="text-gray-500 text-sm mt-4 text-center">
+                                仅显示最近 20 条记录
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/backtest_viewer.js?v=8"></script>
+</body>
+</html>
