@@ -245,9 +245,11 @@ class BaostockMinuteCrawler:
                 return []
 
             for row in rs.data:
-                code = row[1]  # Baostock格式代码（如 sh.600000）
-                name = row[2] if len(row) > 2 else ''
-                type_val = row[3] if len(row) > 3 else '1'  # 证券类型：1=股票, 2=指数
+                # query_stock_basic() 返回的列：['code', 'code_name', 'ipoDate', 'outDate', 'type', 'status']
+                # query_hs300_stocks() / query_zz500_stocks() 返回：['code', 'code_name']
+                code = row[0]  # Baostock格式代码（如 sh.600000）
+                name = row[1] if len(row) > 1 else ''
+                type_val = row[4] if len(row) > 4 else '1'  # 证券类型：1=股票, 2=指数（仅 query_stock_basic 有此列）
 
                 # 对于 'all' 模式，过滤掉指数和ETF
                 if index_filter == 'all':
